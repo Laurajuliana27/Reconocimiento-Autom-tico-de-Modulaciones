@@ -1,0 +1,1312 @@
+\documentclass[conference]{IEEEtran}
+
+% =========================
+% Paquetes
+% =========================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{float}
+\usepackage{url}
+\usepackage{balance}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{pgfplotstable}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{patterns}
+\usepackage{caption}
+\usepackage{subcaption}
+
+% =========================
+\begin{document}
+% =========================
+
+% -------  Título  --------------------------------------------------------
+\title{Clasificación Automática de Modulaciones mediante Machine Learning
+       y Deep Learning: Comparativa de Random Forest, SVM, LSTM y Transformer}
+
+% -------  Autores  -------------------------------------------------------
+\author{%
+  \IEEEauthorblockN{Tomas Mancera Estrada}
+  \IEEEauthorblockA{Programa de Ingeniería Electrónica\\
+                    Universidad del Quindío\\
+                    tomas.mancerae@uqvirtual.edu.co}
+ \and
+  \IEEEauthorblockN{Laura Juliana Grajales Arroyave}
+  \IEEEauthorblockA{Programa de Ingeniería Electrónica\\
+                    Universidad del Quindío\\
+                    lauraj.grajalesa@uqvirtual.edu.co}
+  \and
+  \IEEEauthorblockN{Wilmer Diego Jiménez Trujillo}
+  \IEEEauthorblockA{Programa de Ingeniería Electrónica\\
+                    Universidad del Quindío\\
+                    wdjimenez@uniquindio.edu.co}
+}
+
+\maketitle
+
+% -------  Abstract  ------------------------------------------------------
+\begin{abstract}
+Este artículo presenta un análisis comparativo de cuatro modelos aplicados
+a la Clasificación Automática de Modulaciones (AMC) sobre señales I/Q.
+Se evalúan dos enfoques de \textit{Machine Learning}: Random Forest (RF)
+y Support Vector Machine (SVM), y dos arquitecturas de \textit{Deep
+Learning}: Long Short-Term Memory (LSTM) y Transformer, sobre los
+conjuntos de referencia RADIOML~2016.10A y RADIOML~2018.01A
+\cite{deepsig_datasets}, bajo condiciones de relación señal a ruido (SNR)
+entre 0\,dB y 18\,dB. El desempeño se cuantifica mediante exactitud
+global, curvas de exactitud por SNR y matrices de confusión, con el fin
+de identificar fortalezas, limitaciones y patrones de error
+característicos de cada enfoque.
+\end{abstract}
+
+% -------  Palabras clave  ------------------------------------------------
+\begin{IEEEkeywords}
+Clasificación automática de modulaciones, Machine Learning, Deep Learning,
+Random Forest, SVM, LSTM, Transformer, señales I/Q, SNR, RadioML.
+\end{IEEEkeywords}
+
+% =========================================================================
+\section{Introducción}
+% =========================================================================
+
+La Clasificación Automática de Modulaciones (AMC) es una tarea esencial
+en sistemas de comunicación inalámbrica modernos, particularmente en
+escenarios de radio definido por software (SDR), monitoreo espectral y
+gestión inteligente del espectro. Su objetivo es identificar el esquema
+de modulación de una señal recibida a partir de sus componentes en fase y
+cuadratura (I/Q), sin información previa del transmisor~\cite{oshea2016radioml,oshea2017cnn}.
+
+Frente a esta tarea, las técnicas de aprendizaje automático ofrecen dos
+enfoques complementarios: los modelos de \textit{Machine Learning} como
+RF y SVM dependen de la extracción previa de características estadísticas
+y espectrales de la señal; los modelos de \textit{Deep Learning} como LSTM
+y Transformer aprenden representaciones directamente desde las
+secuencias I/Q sin intervención manual~\cite{wang2025cctl,deepsig_datasets}.
+Ambos enfoques han sido evaluados extensamente en la literatura sobre los
+conjuntos de referencia RADIOML~2016.10A y RADIOML~2018.01A
+\cite{oshea2016radioml,oshea2017cnn,deepsig_datasets}.
+
+Este trabajo compara el desempeño de RF, SVM, LSTM y Transformer en ambos
+conjuntos de referencia bajo condiciones de SNR entre 0\,dB y 18\,dB,
+con el objetivo de identificar sus fortalezas, limitaciones, patrones de
+confusión y el equilibrio entre exactitud y eficiencia computacional.
+El resto del artículo se organiza de la siguiente manera: la
+Sección~\ref{sec:problema} plantea el problema de investigación; la
+Sección~\ref{sec:marco} presenta el marco teórico de los modelos
+evaluados; la Sección~\ref{sec:metodologia} describe los datasets,
+el procesamiento de señales y la configuración experimental; la
+Sección~\ref{sec:resultados} expone los resultados obtenidos en
+RADIOML~2016.10A y RADIOML~2018.01A; la Sección~\ref{sec:discusion}
+analiza las implicaciones de los hallazgos en el contexto de la
+literatura; y la Sección~\ref{sec:conclusiones} sintetiza las
+conclusiones del estudio.
+
+% =========================================================================
+\section{Planteamiento del Problema}\label{sec:problema}
+% =========================================================================
+
+A pesar del avance en técnicas de AMC, su implementación en escenarios
+reales enfrenta dos desafíos técnicos concretos. Primero, el ruido y las
+interferencias de canal degradan la estructura de las señales I/Q y
+reducen la separabilidad entre clases, especialmente a bajo SNR o entre
+modulaciones con características similares, como QAM de distinto orden o
+señales analógicas de espectro cercano~\cite{oshea2017cnn,wang2025cctl}.
+Segundo, la complejidad computacional de los algoritmos modernos puede
+exceder la capacidad de dispositivos con recursos limitados, lo que exige
+un equilibrio entre precisión y eficiencia en el diseño del
+clasificador~\cite{wang2025cctl}.
+
+A esto se suma la ausencia de criterios claros para seleccionar el enfoque
+más adecuado según la complejidad del espacio de clases: los estudios
+existentes evalúan modelos de forma aislada o sobre un único conjunto de
+datos, dificultando la comparación directa entre ML y DL bajo condiciones
+equivalentes~\cite{martinez2023digital}. Este trabajo aborda dicha brecha
+mediante una evaluación sistemática y homogénea de cuatro clasificadores
+sobre dos conjuntos de referencia de distinta complejidad.
+
+% =========================================================================
+\section{Marco Teórico}\label{sec:marco}
+% =========================================================================
+
+La AMC se fundamenta en el análisis de señales I/Q, cuya representación
+preserva información de amplitud, fase y frecuencia necesaria para
+diferenciar esquemas de modulación en sistemas de comunicación digital.
+
+Los modelos de \textit{Machine Learning} como RF y SVM requieren la
+extracción previa de características estadísticas, espectrales,
+instantáneas y cumulantes. RF combina múltiples árboles de decisión
+para mejorar la estabilidad y reducir la varianza; SVM construye
+hiperplanos de separación óptimos mediante funciones kernel, eficaz cuando
+la separación lineal es insuficiente
+(Fig.~\ref{fig:ML})~\cite{bismart_ml_dl}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{ML.png}
+    \caption{Arquitectura general de un modelo de ML \cite{bismart_ml_dl}.}
+    \label{fig:ML}
+\end{figure}
+
+Los modelos de \textit{Deep Learning} LSTM y Transformer procesan
+directamente secuencias temporales I/Q sin ingeniería manual de
+características (Fig.~\ref{fig:DL}). LSTM captura dependencias temporales
+de largo alcance mediante celdas de memoria; Transformer identifica
+relaciones globales a través de mecanismos de autoatención. En ambos
+casos, el ruido puede degradar la estructura temporal y dificultar la
+clasificación de modulaciones con patrones similares
+\cite{martinez2023digital,maguana2024ofdm,wang2025cctl,mosquera2025sdr}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{DL.png}
+    \caption{Arquitectura general de un modelo de DL \cite{bismart_ml_dl}.}
+    \label{fig:DL}
+\end{figure}
+
+% =========================================================================
+\section{Metodología}\label{sec:metodologia}
+% =========================================================================
+
+Se compararon cuatro clasificadores para AMC: RF y SVM como enfoques de
+ML basados en características extraídas, y LSTM y Transformer como modelos
+de DL que procesan directamente secuencias temporales I/Q.
+
+% ---------  Datasets  ----------------------------------------------------
+\subsection{Descripción de los Datasets}
+
+Se emplearon los conjuntos RADIOML~2016.10A y RADIOML~2018.01A
+\cite{oshea2016radioml,oshea2017cnn,deepsig_datasets,mosquera2025sdr}.
+RADIOML~2016.10A contiene 11 tipos de modulación (8PSK, AM-DSB, AM-SSB,
+BPSK, CPFSK, GFSK, PAM4, QAM16, QAM64, QPSK y WBFM), con muestras de
+128 puntos I/Q y SNR en $[-20,\,18]$\,dB. RADIOML~2018.01A amplía la
+complejidad a 24 clases de las familias ASK, PSK, APSK, QAM, AM, FM, GMSK
+y OQPSK, con muestras de 1024 puntos I/Q y SNR en $[-20,\,30]$\,dB
+\cite{deepsig_datasets}.
+\vspace{0.2cm}
+
+Para garantizar una evaluación homogénea, ambos conjuntos fueron
+restringidos al rango común $[0,\,18]$\,dB (incrementos de 2\,dB),
+excluyendo niveles inferiores a 0\,dB donde la severa degradación de la
+señal reduce significativamente la separabilidad entre clases
+\cite{oshea2017cnn,wang2025cctl}.
+
+% ---------  Preprocesamiento  --------------------------------------------
+\subsection{Procesamiento de Señales y Representación de Entrada}
+
+Para los modelos de ML, las señales I/Q se transformaron en vectores de
+características estadísticas, instantáneas, espectrales y cumulantes. En
+RADIOML~2016.10A se emplearon 31 características por muestra para RF y
+selección posterior de 50 variables para SVM. En RADIOML~2018.01A, ambos
+modelos incorporaron descriptores adicionales de geometría de constelación,
+autocorrelación y espectro: 591 características en RF y selección de 150
+en SVM mediante \textit{SelectKBest}.
+\vspace{0.5cm}
+
+Para los modelos de DL, las señales se procesaron como secuencias
+temporales multicanal. LSTM recibió cinco canales: componentes I/Q,
+amplitud instantánea, fase instantánea y variación de fase. Transformer
+utilizó siete canales, agregando variación de amplitud y estimación de
+frecuencia instantánea, segmentados en \textit{patches} temporales como
+entrada del mecanismo de atención. En ambas arquitecturas se aplicó
+normalización por potencia RMS para controlar diferencias de escala sin
+eliminar la información relativa de amplitud relevante para la
+discriminación entre clases (p.ej., QAM16 vs.\ QAM64). En
+RADIOML~2018.01A, las secuencias de 1024 puntos fueron recortadas a
+128~muestras (extracción central) para uniformar la entrada y reducir el
+consumo de memoria; esta reducción de la representación temporal disponible
+es un factor limitante para la capacidad discriminativa de los modelos de
+DL en ese conjunto (Fig.~\ref{fig:preprocesamiento}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{Pre_procesamiento.png}
+    \caption{Ejemplo de arquitectura de preprocesamiento \cite{couchbase_preprocessing}.}
+    \label{fig:preprocesamiento}
+\end{figure}
+
+% ---------  Partición de datos  ------------------------------------------
+\subsection{Partición de Datos y Reproducibilidad}
+
+Para los modelos de DL, el conjunto filtrado por SNR fue dividido
+mediante estratificación por clase con semilla aleatoria fija
+(\texttt{seed}~$= 42$): 70\,\% para entrenamiento, 15\,\% para
+validación y 15\,\% para prueba. Para los modelos de ML (RF y SVM),
+la partición fue fija \textit{train-test} sin validación cruzada:
+70\,\% entrenamiento y 30\,\% prueba en RADIOML~2016.10A, y 80\,\%
+entrenamiento y 20\,\% prueba en RADIOML~2018.01A, con semilla fija
+\texttt{random\_state}~$= 42$ en todos los casos.
+
+% ---------  Entorno hardware  --------------------------------------------
+\subsection{Entorno Experimental y Hardware}
+
+Todos los experimentos se ejecutaron en Google Colab con GPU Tesla T4
+(15,6\,GB VRAM). Los modelos de DL utilizaron TensorFlow~2.20 (LSTM) y
+PyTorch con CUDA (Transformer); los modelos de ML emplearon
+\textit{scikit-learn} con procesamiento en CPU. 
+
+% ---------  Modelos ML  --------------------------------------------------
+\subsection{Modelos de Machine Learning}
+
+Los modelos de ML fueron ajustados mediante barrido secuencial de
+hiperparámetros con partición fija \textit{train-test} y sin reducción de
+dimensionalidad, dado que PCA eliminó información discriminativa relevante
+y la validación cruzada implicó un costo computacional mayor
+frente a la mejora obtenida. La Tabla~\ref{tab:config_ml} resume la
+configuración final de ambos modelos.
+
+\begin{table}[H]
+\centering
+\caption{Configuración final de los modelos de Machine Learning}
+\label{tab:config_ml}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{llp{4.2cm}}
+\toprule
+\textbf{Modelo} & \textbf{Dataset} & \textbf{Configuración} \\
+\midrule
+\multirow{2}{*}{RF}
+ & 2016.10A & 500 árboles, profundidad~25, \texttt{max\_features}=0.7, entropía, pesos balanceados \\
+ & 2018.01A & 500 árboles, profundidad~30, \texttt{max\_features}=0.15 \\
+\midrule
+\multirow{2}{*}{SVM}
+ & 2016.10A & Kernel RBF, $C=100$, $\gamma=0.01$, 50 características (SelectKBest), pesos balanceados \\
+ & 2018.01A & Kernel RBF, $C=100$, $\gamma=0.01$, 150 características (SelectKBest) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Random Forest}
+RF combina múltiples árboles de decisión entrenados sobre subconjuntos
+aleatorios de muestras y características, determinando la clase final por
+votación mayoritaria. Su ventaja principal en AMC es la estabilidad ante
+características heterogéneas y la capacidad de estimar la importancia de
+variables. Como limitación, RF no modela dependencias temporales complejas
+en la señal. La Fig.~\ref{fig:arquitectura_rf} muestra la arquitectura
+empleada.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.25\textwidth]{random_forest_diagrama.png}
+    \caption{Arquitectura del modelo Random Forest.}
+    \label{fig:arquitectura_rf}
+\end{figure}
+
+\subsubsection{Support Vector Machine}
+SVM busca hiperplanos de separación óptimos en el espacio de
+características. El proceso fue precedido de estandarización y selección
+de variables. SVM ofrece buena capacidad discriminativa cuando la
+representación de entrada es adecuada, aunque su costo computacional
+escala desfavorablemente con grandes volúmenes de datos
+(Fig.~\ref{fig:arquitectura_svm}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.25\textwidth]{svm_diagrama.png}
+    \caption{Arquitectura del modelo SVM.}
+    \label{fig:arquitectura_svm}
+\end{figure}
+
+% ---------  Modelos DL  --------------------------------------------------
+\subsection{Modelos de Deep Learning}
+
+El ajuste de hiperparámetros incluyó número de capas, dimensión interna,
+cabezas de atención, tasa de \textit{dropout}, tamaño de lote y número
+de épocas. Se empleó \textit{early stopping} con monitoreo de la pérdida
+de validación para evitar sobreajuste. La Tabla~\ref{tab:config_dl} resume
+la configuración final de ambas arquitecturas.
+
+\begin{table}[H]
+\centering
+\caption{Configuración final de los modelos de Deep Learning}
+\label{tab:config_dl}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{llp{4.2cm}}
+\toprule
+\textbf{Modelo} & \textbf{Dataset} & \textbf{Configuración} \\
+\midrule
+\multirow{2}{*}{LSTM}
+ & 2016.10A & BiLSTM + atención temporal; 5 canales, 128 muestras; 567\,051 parámetros; 142 épocas (ES ep.\,117), lote 64, lr=0.001 \\
+ & 2018.01A & 2 capas LSTM (128/64 u.), atención, dense 128, \textit{dropout} 0.3; 129\,880 parámetros; 100 épocas, lote 512, lr=0.001 \\
+\midrule
+\multirow{2}{*}{Transformer}
+ & 2016.10A & 6 enc., 8 cabezas, $d=256$; 3\,282\,955 parámetros; 16 \textit{patches}, 7 canales; 60 épocas (ES ep.\,18) \\
+ & 2018.01A & 4 enc., 6 cabezas, $d=192$; 1\,270\,392 parámetros; 8 \textit{patches}, 7 canales; 80 épocas \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Long Short-Term Memory}
+LSTM es una arquitectura recurrente diseñada para aprender dependencias
+temporales de largo alcance en secuencias I/Q. En RADIOML~2016.10A se
+empleó una arquitectura BiLSTM de dos capas con mecanismo de atención
+temporal; en RADIOML~2018.01A se utilizó LSTM unidireccional de dos
+capas. Ambas configuraciones incorporaron atención temporal para resaltar
+segmentos relevantes para la clasificación
+(Fig.~\ref{fig:arquitectura_lstm}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.25\textwidth]{lstm_diagrama.png}
+    \caption{Arquitectura del modelo LSTM.}
+    \label{fig:arquitectura_lstm}
+\end{figure}
+
+\subsubsection{Transformer}
+El Transformer aplica autoatención multicabeza sobre \textit{patches}
+temporales de la señal, permitiendo capturar dependencias globales sin
+procesamiento secuencial. Cada \textit{patch} se proyecta como un
+\textit{token} procesado por capas \textit{encoder}. En RADIOML~2018.01A,
+las secuencias de 1024 puntos se recortaron a 128 muestras, reduciendo
+la cantidad de \textit{patches} disponibles de 16 a 8 y limitando el
+contexto temporal accesible al mecanismo de atención. Su principal
+limitación en esta configuración es la mayor demanda de datos y contexto
+de largo alcance respecto a arquitecturas recurrentes
+(Fig.~\ref{fig:arquitectura_transformer}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.25\textwidth]{transformer_diagrama.png}
+    \caption{Arquitectura del modelo Transformer.}
+    \label{fig:arquitectura_transformer}
+\end{figure}
+
+% =========================================================================
+\section{Resultados}\label{sec:resultados}
+% =========================================================================
+
+\subsection{Dataset RADIOML~2016.10A}
+
+Los cuatro modelos fueron evaluados bajo las mismas condiciones
+experimentales, restringiendo el análisis al rango de SNR entre 0\,dB
+y 18\,dB, sobre 11 clases de modulación.
+
+\subsubsection{Random Forest}
+
+Con 31 características por muestra y la configuración de la
+Tabla~\ref{tab:config_ml}, RF alcanzó una exactitud global de
+84.03\,\%. La brecha entrenamiento--prueba de aproximadamente 15--16
+puntos porcentuales indica sobreajuste moderado, gestionado mediante
+las restricciones de profundidad e hiperparámetros seleccionados.
+
+La curva de la Fig.~\ref{fig:rf_snr_rml2016} muestra una tendencia
+ascendente progresiva de 75.36\,\% en 0\,dB a 86.14\,\% en 18\,dB, sin
+superar el umbral del 90\,\%, lo que apunta a la existencia de clases
+difíciles de diferenciar incluso en condiciones favorables de canal. La
+matriz de confusión (Fig.~\ref{fig:rf_matriz_rml2016}) revela buen
+desempeño en AM-SSB, BPSK, CPFSK, GFSK y PAM4, y confusiones
+persistentes entre QAM16/QAM64 y AM-DSB/WBFM, atribuibles a la
+similitud de sus estructuras de constelación y patrones espectrales,
+respectivamente.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\columnwidth]{snr_vs_accuracy.png}
+  \caption{Exactitud de RF por SNR — RADIOML~2016.10A.}
+  \label{fig:rf_snr_rml2016}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{RF_matriz.png}
+  \caption{Matriz de confusión de RF — RADIOML~2016.10A.}
+  \label{fig:rf_matriz_rml2016}
+\end{figure}
+
+\subsubsection{Support Vector Machine}
+
+Con 50 características seleccionadas por \textit{SelectKBest} y la
+configuración de la Tabla~\ref{tab:config_ml}, SVM alcanzó una exactitud
+global de 85.35\,\%, superando ligeramente a RF. Este resultado indica
+que el kernel RBF construye fronteras de separación más adecuadas donde
+la separación lineal resulta insuficiente.
+
+A diferencia de RF, SVM alcanza su rendimiento máximo de 86.2\,\% desde
+2--4\,dB y se estabiliza en torno al 85--86\,\% en los niveles superiores
+(Fig.~\ref{fig:svm_snr_rml2016}), lo que apunta a una separación robusta
+del espacio de características desde niveles moderados de ruido. Los
+patrones de confusión (Fig.~\ref{fig:svm_matriz_rml2016}) son análogos
+a los de RF en QAM16/QAM64 y AM-DSB/WBFM, lo que sugiere que estas
+limitaciones son propias de la representación basada en características
+manuales.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{SVM_snr_vs_accuracy.png}
+  \caption{Exactitud de SVM por SNR — RADIOML~2016.10A.}
+  \label{fig:svm_snr_rml2016}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{SVM_matriz.png}
+  \caption{Matriz de confusión de SVM — RADIOML~2016.10A.}
+  \label{fig:svm_matriz_rml2016}
+\end{figure}
+
+\subsubsection{Long Short-Term Memory}
+
+Con la representación de cinco canales y la configuración de la
+Tabla~\ref{tab:config_dl}, LSTM alcanzó la mayor exactitud global entre
+los cuatro modelos: 87.05\,\%. La arquitectura BiLSTM con atención captura
+dependencias temporales y variaciones dinámicas que los descriptores
+manuales no explotan. La curva SNR (Fig.~\ref{fig:lstm_snr_rml2016})
+muestra una mejora uniforme y estable a lo largo de todo el rango
+evaluado, con menor variabilidad que los modelos de ML. La matriz de
+confusión (Fig.~\ref{fig:lstm_matriz_rml2016}) revela mayor concentración
+en la diagonal principal respecto a RF y SVM, aunque persisten las
+confusiones QAM16/QAM64 y WBFM/AM-DSB, lo que sugiere que constituyen
+un límite de separabilidad del conjunto bajo el rango evaluado,
+independiente del clasificador utilizado.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{LSTM_snr_vs_accuracy.jpeg}
+  \caption{Exactitud de LSTM por SNR — RADIOML~2016.10A.}
+  \label{fig:lstm_snr_rml2016}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{LSTM_matriz.jpeg}
+  \caption{Matriz de confusión de LSTM — RADIOML~2016.10A.}
+  \label{fig:lstm_matriz_rml2016}
+\end{figure}
+
+\subsubsection{Transformer}
+
+Con la configuración de la Tabla~\ref{tab:config_dl}, el Transformer
+alcanzó una exactitud global de 73.87\,\%, el menor desempeño entre los
+cuatro modelos. Con secuencias de 128 puntos divididas en solo 16
+\textit{patches}, el mecanismo de atención multicabeza converge
+tempranamente (val.\ acc.\ 74.01\,\% en la época~3) y se detiene en la
+época~18 por \textit{early stopping}, lo que indica que el contexto
+temporal disponible resulta insuficiente para que la autoatención opere
+con plena eficacia. La curva SNR (Fig.~\ref{fig:transformer_snr_rml2016})
+muestra la mayor dependencia al ruido del grupo: mejora de 67.00\,\% en
+0\,dB a 76.35\,\% en 16\,dB, con estabilización a partir de 10\,dB que
+apunta a errores residuales por similitud estructural entre clases.
+
+La matriz de confusión (Fig.~\ref{fig:transformer_matriz_rml2016}) muestra
+buenos resultados en modulaciones con patrones temporales diferenciables
+AM-SSB ($\approx$100\,\%), GFSK (97\,\%), PAM4 (95\,\%), BPSK y CPFSK
+($\approx$94\,\%) y dificultades severas en QAM64 (18\,\% correcto,
+81\,\% confundido con QAM16), 8PSK (33\,\%, confundido principalmente
+con QPSK) y WBFM (37\,\%, confundido con AM-DSB y GFSK), lo que es
+consistente con las limitaciones del mecanismo de atención con secuencias
+cortas para separar constelaciones de alta densidad y señales de espectro
+cercano~\cite{wang2025cctl}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{Transformer_accuracy.png}
+  \caption{Exactitud del Transformer por SNR — RADIOML~2016.10A.}
+  \label{fig:transformer_snr_rml2016}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{Transformer_matriz_pure.png}
+  \caption{Matriz de confusión del Transformer — RADIOML~2016.10A.}
+  \label{fig:transformer_matriz_rml2016}
+\end{figure}
+
+\subsubsection{Comparación en RADIOML~2016.10A}
+
+La Tabla~\ref{tab:comparacion_rml2016} resume la exactitud global. LSTM
+lidera (87.05\,\%), seguido de SVM (85.35\,\%), RF (84.03\,\%) y
+Transformer (73.87\,\%). El menor desempeño del Transformer se atribuye
+a la brevedad de las secuencias disponibles (128 puntos), que reduce la
+cantidad de \textit{patches} y limita el contexto temporal accesible al
+mecanismo de atención, condiciones que desfavorecen esta arquitectura
+frente a la recurrente LSTM. Las confusiones más persistentes
+QAM16/QAM64 y AM-DSB/WBFM aparecen en todos los modelos, lo que apunta
+a un límite de separabilidad del conjunto bajo las condiciones evaluadas.
+
+\begin{table}[H]
+\centering
+\caption{Exactitud global — RADIOML~2016.10A}
+\label{tab:comparacion_rml2016}
+\begin{tabular}{llc}
+\toprule
+\textbf{Enfoque}  & \textbf{Modelo}     & \textbf{Exactitud} \\
+\midrule
+Machine Learning  & Random Forest       & 84.03\,\%         \\
+Machine Learning  & SVM                 & 85.35\,\%         \\
+Deep Learning     & LSTM                & 87.05\,\%         \\
+Deep Learning     & Transformer         & 73.87\,\%         \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---------  RADIOML 2018.01A  --------------------------------------------
+\subsection{Dataset RADIOML~2018.01A}
+
+El mismo protocolo de evaluación se aplicó sobre las 24 clases de
+RADIOML~2018.01A, con 28\,800 muestras para RF y 98\,304 muestras por
+nivel de SNR para SVM, en el rango 0--18\,dB.
+
+\subsubsection{Random Forest}
+
+Con 591 características y la configuración de la Tabla~\ref{tab:config_ml},
+alcanzó 93.73\,\% de exactitud global. La curva SNR
+(Fig.~\ref{fig:rf_snr_gold}) muestra un comportamiento estable entre
+92\,\% y 95\,\%, superior al umbral del 90\,\% en todo el rango, lo que
+indica que el vector enriquecido de descriptores captura información
+discriminativa suficiente para las 24 clases. Las confusiones principales
+(Fig.~\ref{fig:rf_matriz_gold}) se concentran en modulaciones QAM de mayor
+orden (128QAM/256QAM) y entre variantes analógicas AM-SSB-SC y AM-SSB-WC,
+cuyas diferencias espectrales son sutiles para los descriptores estadísticos
+convencionales.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{RF_GOLD_snr_accuracy.png}
+  \caption{Exactitud de RF por SNR — RADIOML~2018.01A.}
+  \label{fig:rf_snr_gold}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{RF_GOLD_matriz.png}
+  \caption{Matriz de confusión de RF — RADIOML~2018.01A.}
+  \label{fig:rf_matriz_gold}
+\end{figure}
+
+\subsubsection{Support Vector Machine}
+
+Con 150 características seleccionadas y la configuración de la
+Tabla~\ref{tab:config_ml}, SVM alcanzó 96.61\,\% de exactitud global,
+con un comportamiento equilibrado entre todas las clases. La curva SNR
+(Fig.~\ref{fig:svm_snr_gold}) supera el 90\,\% en todo el rango; la
+tendencia decreciente con el incremento de SNR refleja variaciones en
+la distribución de los subconjuntos evaluados de forma independiente
+por nivel, no una degradación real del modelo.
+
+La matriz de confusión (Fig.~\ref{fig:svm_matriz_gold}) muestra
+reconocimiento cercano al 100\,\% en 16APSK, BPSK, FM, GMSK, OOK,
+OQPSK, QPSK y AM-DSB-SC. Las dificultades se concentran en PSK de mayor
+orden 32PSK ($\approx$83\,\%), 8PSK ($\approx$86\,\%) y 16PSK
+($\approx$90\,\%) con confusiones cruzadas, y en AM-SSB-SC ($\approx$93\,\%)
+con confusión hacia AM-SSB-WC.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{SVM_snr_vs_accuracy_2018.png}
+  \caption{Exactitud de SVM por SNR — RADIOML~2018.01A.}
+  \label{fig:svm_snr_gold}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{SVM_matriz_2018.png}
+  \caption{Matriz de confusión de SVM — RADIOML~2018.01A.}
+  \label{fig:svm_matriz_gold}
+\end{figure}
+
+\subsubsection{Long Short-Term Memory}
+
+Con 983\,040 muestras, la arquitectura de la Tabla~\ref{tab:config_dl}
+alcanzó una exactitud global de 74.72\,\%, con mejor exactitud de
+validación de 74.53\,\%. La curva SNR (Fig.~\ref{fig:lstm_snr_gold})
+revela mayor sensibilidad al ruido respecto al primer conjunto: parte de
+41.76\,\% en 0\,dB, supera el 80\,\% desde 8\,dB (81.19\,\%) y alcanza
+88.83\,\% en 16\,dB, estabilizándose a partir de 14\,dB por efecto de la
+similitud estructural entre clases. La caída de exactitud respecto a
+RADIOML~2016.10A se atribuye principalmente al mayor número de clases
+(24 frente a 11), la mayor complejidad intra-clase del espacio de
+representación y el truncamiento de las secuencias de 1024 a 128 puntos,
+que reduce la información temporal disponible para la red recurrente. La
+matriz de confusión (Fig.~\ref{fig:lstm_matriz_gold}) muestra
+reconocimiento elevado (94--100\,\%) en BPSK, FM, GMSK, OOK, QPSK y
+OQPSK, y deterioro progresivo en familias de mayor orden: desde 75\,\%
+en 16QAM hasta 31\,\% en 256QAM, y desde 64\,\% en 64APSK hasta 58\,\%
+en 128APSK.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\columnwidth]{LSTM_snr_vs_accuracy_2018.png}
+  \caption{Exactitud de LSTM por SNR — RADIOML~2018.01A.}
+  \label{fig:lstm_snr_gold}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\columnwidth]{LSTM_matriz_2018.png}
+  \caption{Matriz de confusión de LSTM — RADIOML~2018.01A.}
+  \label{fig:lstm_matriz_gold}
+\end{figure}
+
+\subsubsection{Transformer}
+
+Con 245\,760 muestras y la configuración de la Tabla~\ref{tab:config_dl},
+el Transformer alcanzó una exactitud global de 62.10\,\% con exactitud
+de validación de 61.50\,\%. En RADIOML~2018.01A, las secuencias de
+1024~puntos se recortaron a 128~muestras y el número de \textit{patches}
+se redujo a~8, lo que restringe el contexto temporal disponible para la
+autoatención y limita la discriminación de modulaciones de alta densidad.
+La curva SNR (Fig.~\ref{fig:transformer_snr_gold}) muestra la mayor
+dependencia al ruido del grupo: de 37.06\,\% en 0\,dB supera el 70\,\%
+desde 10\,dB y alcanza 72.03\,\% en 18\,dB. La matriz de confusión
+(Fig.~\ref{fig:transformer_matriz_gold}) muestra reconocimiento casi
+perfecto en FM (100\,\%), BPSK (99.67\,\%), GMSK (98.31\,\%), OOK
+(96.55\,\%), OQPSK (91.60\,\%) y QPSK (91.28\,\%), con deterioro severo
+en PSK de mayor orden 32PSK (29.62\,\%), 16PSK (37.74\,\%) y modulaciones
+de alta densidad 128APSK (30.99\,\%), 64APSK (49.48\,\%), donde la
+complejidad de constelación supera la capacidad discriminativa del
+mecanismo de atención bajo la representación temporal disponible.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\columnwidth]{Transformer_snr_vs_accuracy_2005.PNG}
+  \caption{Exactitud del Transformer por SNR — RADIOML~2018.01A.}
+  \label{fig:transformer_snr_gold}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{Transformer_matriz_2005.PNG}
+  \caption{Matriz de confusión del Transformer — RADIOML~2018.01A.}
+  \label{fig:transformer_matriz_gold}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Exactitud global — RADIOML~2018.01A}
+\label{tab:comparacion_2018}
+\begin{tabular}{llc}
+\toprule
+\textbf{Enfoque}  & \textbf{Modelo}     & \textbf{Exactitud} \\
+\midrule
+Machine Learning  & Random Forest       & 93.73\,\%         \\
+Machine Learning  & SVM                 & 96.61\,\%         \\
+Deep Learning     & LSTM                & 74.72\,\%         \\
+Deep Learning     & Transformer         & 62.10\,\%         \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =========================================================================
+\subsection{Comparación entre Datasets}
+% =========================================================================
+
+Los resultados revelan dinámicas contrastantes al escalar la complejidad
+del espacio de clases. En RADIOML~2016.10A (11 clases), LSTM lidera con
+87.05\,\%; en RADIOML~2018.01A (24 clases), SVM lidera con 96.61\,\%
+mientras los modelos de DL presentan caídas significativas. La
+Fig.~\ref{fig:accuracy_comparison_both} ilustra esta inversión.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar, bar width=9pt,
+    width=\columnwidth, height=7.5cm,
+    enlarge x limits=0.25,
+    ylabel={Exactitud (\%)},
+    symbolic x coords={RF, SVM, LSTM, Transformer},
+    xtick=data,
+    ymin=55, ymax=102,
+    ytick={60,65,70,75,80,85,90,95,100},
+    legend style={at={(0.5,1.03)}, anchor=south, legend columns=2, font=\footnotesize},
+    legend cell align={left},
+    grid=major, grid style={dashed, gray!30},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    nodes near coords, nodes near coords align={vertical},
+    every node near coord/.append style={font=\tiny, rotate=90, anchor=west},
+]
+\addplot[fill=blue!60, draw=blue!80]
+    coordinates {(RF,84.03)(SVM,85.35)(LSTM,87.05)(Transformer,73.87)};
+\addplot[fill=orange!70, draw=orange!90, postaction={pattern=north east lines}]
+    coordinates {(RF,93.73)(SVM,96.61)(LSTM,74.72)(Transformer,62.10)};
+\legend{RADIOML~2016.10A, RADIOML~2018.01A}
+\end{axis}
+\end{tikzpicture}
+\caption{Exactitud global por modelo en ambos datasets.}
+\label{fig:accuracy_comparison_both}
+\end{figure}
+
+La inversión del ranking refleja el impacto de la complejidad del espacio
+de clases sobre cada enfoque. El enriquecimiento del vector de
+características (591 descriptores en RADIOML~2018.01A frente a 31--50 en
+RADIOML~2016.10A) produce ganancias de 9.70 y 11.26 puntos porcentuales
+para RF y SVM, respectivamente, en línea con los hallazgos de
+\cite{martinez2023digital} donde la calidad de la representación de
+entrada es determinante. La Fig.~\ref{fig:features_vs_accuracy} ilustra
+esta relación.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=6.5cm,
+    xlabel={Número de características}, ylabel={Exactitud (\%)},
+    xmin=0, xmax=640, ymin=78, ymax=100,
+    xtick={31,50,150,591}, xticklabels={31, 50, 150, 591},
+    ytick={80,84,88,92,96,100},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    grid=major, grid style={dashed, gray!30},
+    legend style={at={(0.97,0.03)}, anchor=south east, font=\footnotesize},
+    legend cell align={left}, mark size=3pt,
+]
+\addplot[color=blue!70, mark=square*, thick,
+    nodes near coords, every node near coord/.append style={font=\tiny, anchor=south west, xshift=2pt}]
+coordinates { (31,84.03) (591,93.73) };
+\addlegendentry{RF}
+\addplot[color=red!70, mark=triangle*, thick, dashed,
+    nodes near coords, every node near coord/.append style={font=\tiny, anchor=south west, xshift=2pt}]
+coordinates { (50,85.35) (150,96.61) };
+\addlegendentry{SVM}
+\end{axis}
+\end{tikzpicture}
+\caption{Exactitud de RF y SVM en función del número de características.}
+\label{fig:features_vs_accuracy}
+\end{figure}
+
+En contraste, los modelos de DL presentan el efecto opuesto: LSTM cae
+de 87.05\,\% a 74.72\,\% y el Transformer de 73.87\,\% a 62.10\,\% al
+escalar a 24 clases (Fig.~\ref{fig:delta_accuracy}). La mayor complejidad
+del espacio de clases en RADIOML~2018.01A, combinada con el truncamiento
+de las secuencias de 1024 a 128 muestras y las limitaciones
+arquitectónicas de cada modelo bajo esa representación temporal reducida,
+se asocian con la disminución de exactitud observada, comportamiento
+consistente con lo reportado en \cite{wang2025cctl} para arquitecturas
+de DL ante diversidad de clases elevada.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar, bar width=18pt,
+    width=0.93\columnwidth, height=7cm,
+    enlarge x limits=0.30,
+    ylabel={Variación de exactitud (p.p.)},
+    symbolic x coords={RF, SVM, LSTM, Transformer},
+    xtick=data,
+    ymin=-15, ymax=15,
+    ytick={-15,-10,-5,0,5,10,15},
+    yticklabel style={font=\footnotesize},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    grid=major, grid style={dashed, gray!30},
+    nodes near coords,
+    every node near coord/.append style={font=\footnotesize},
+    axis x line=center, axis y line=left,
+]
+\addplot[nodes near coords align={vertical}, point meta=explicit symbolic]
+coordinates {
+    (RF,    9.70)  [+9.70]
+    (SVM,  11.26) [+11.26]
+    (LSTM,-12.33) [-12.33]
+    (Transformer,-11.77) [-11.77]
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Variación de exactitud (p.p.) al escalar de RADIOML~2016.10A a
+RADIOML~2018.01A.}
+\label{fig:delta_accuracy}
+\end{figure}
+
+Los patrones de confusión persistentes QAM16/QAM64 y AM-DSB/WBFM en los
+cuatro clasificadores y ambos datasets se sistematizan en la
+Tabla~\ref{tab:confusion_pairs}, y apuntan a un límite de separabilidad
+bajo las condiciones evaluadas, independiente del clasificador. En
+RADIOML~2018.01A se identifican además confusiones entre PSK de orden
+superior (8PSK/16PSK/32PSK) y variantes de AM-SSB, cuya resolución
+requeriría representaciones más ricas o arquitecturas especializadas como
+CCTL-Net~\cite{wang2025cctl}.
+
+\begin{table}[H]
+\centering
+\caption{Pares de confusión persistentes por dataset}
+\label{tab:confusion_pairs}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{p{1.8cm}p{2.2cm}p{1.6cm}p{1.8cm}}
+\toprule
+\textbf{Dataset} & \textbf{Par confundido} &
+\textbf{Modelos} & \textbf{Causa} \\
+\midrule
+\multirow{2}{1.8cm}{Ambos}
+    & QAM16 / QAM64  & Todos & Amplitudes de constelación similares \\[4pt]
+    & AM-DSB / WBFM  & Todos & Proximidad espectral \\
+\midrule
+\multirow{3}{1.8cm}{Solo 2018.01A}
+    & 8/16/32PSK     & Todos & Estructuras de fase similares \\[4pt]
+    & AM-SSB-SC/WC   & Todos & Diferencias espectrales sutiles \\[4pt]
+    & 64/128APSK     & LSTM, Transf. & Alta densidad de constelación \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =========================================================================
+\subsection{Análisis Comparativo}
+% =========================================================================
+
+\subsubsection{ML frente a DL}
+
+RF y SVM presentan ventajas en eficiencia computacional y estabilidad
+ante datos limitados; su desempeño está acotado por la calidad de los
+descriptores manuales, pero su comportamiento ante el incremento de
+clases es predecible y favorable. En RADIOML~2018.01A, SVM supera a LSTM
+en 21.89 puntos porcentuales y al Transformer en 34.51 puntos
+porcentuales, lo que apunta a que DL no supera sistemáticamente a ML
+en tareas de AMC bajo las condiciones experimentales, siendo consistente con
+\cite{martinez2023digital}.
+
+La Fig.~\ref{fig:radar_chart} sintetiza el perfil multidimensional
+normalizado de los cuatro modelos en cinco ejes: exactitud promedio,
+robustez ante bajo SNR, eficiencia computacional, escalabilidad y
+estabilidad entre datasets. SVM exhibe el perfil más equilibrado;
+el Transformer presenta el área más reducida.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.88]
+\def\radius{2.8cm}
+\foreach \r in {0.2,0.4,0.6,0.8,1.0}{
+    \draw[gray!25, thin]
+        (90:\r*\radius) -- (162:\r*\radius) -- (234:\r*\radius) --
+        (306:\r*\radius) -- (18:\r*\radius) -- cycle;
+}
+\foreach \a/\lbl in {
+    90/{Exactitud promedio},
+    162/{Robustez bajo SNR},
+    234/{Eficiencia computacional},
+    306/{Escalabilidad},
+    18/{Estabilidad entre datasets}
+}{
+    \draw[gray!40] (0,0) -- (\a:\radius);
+    \node[font=\tiny, align=center] at (\a:{\radius+0.62cm}) {\lbl};
+}
+\definecolor{rfcol}{HTML}{1E6BBF}
+\draw[rfcol, thick, fill=rfcol, fill opacity=0.13]
+    (90:0.89*\radius) -- (162:0.85*\radius) -- (234:0.95*\radius) --
+    (306:0.90*\radius) -- (18:0.90*\radius) -- cycle;
+\definecolor{svmcol}{HTML}{D95F02}
+\draw[svmcol, thick, dashed, fill=svmcol, fill opacity=0.13]
+    (90:0.91*\radius) -- (162:0.95*\radius) -- (234:0.95*\radius) --
+    (306:0.95*\radius) -- (18:0.95*\radius) -- cycle;
+\definecolor{lstmcol}{HTML}{1B9E77}
+\draw[lstmcol, thick, dotted, fill=lstmcol, fill opacity=0.13]
+    (90:0.81*\radius) -- (162:0.65*\radius) -- (234:0.85*\radius) --
+    (306:0.50*\radius) -- (18:0.55*\radius) -- cycle;
+\definecolor{trfcol}{HTML}{E7298A}
+\draw[trfcol, thick, dash pattern=on 3pt off 2pt on 1pt off 2pt,
+    fill=trfcol, fill opacity=0.10]
+    (90:0.68*\radius) -- (162:0.52*\radius) -- (234:0.50*\radius) --
+    (306:0.40*\radius) -- (18:0.45*\radius) -- cycle;
+\node[font=\tiny, anchor=west] at (-1.2cm,-3.2cm) {%
+    \begin{tikzpicture}[baseline=-0.5ex]
+        \draw[rfcol, thick]  (0,0.06)--(0.45,0.06);
+        \node[font=\tiny, anchor=west] at (0.5,0.06) {RF};
+        \draw[svmcol, thick, dashed] (1.3,0.06)--(1.75,0.06);
+        \node[font=\tiny, anchor=west] at (1.8,0.06) {SVM};
+        \draw[lstmcol, thick, dotted] (2.6,0.06)--(3.05,0.06);
+        \node[font=\tiny, anchor=west] at (3.1,0.06) {LSTM};
+        \draw[trfcol, thick, dash pattern=on 3pt off 2pt on 1pt off 2pt]
+            (4.1,0.06)--(4.55,0.06);
+        \node[font=\tiny, anchor=west] at (4.6,0.06) {Transformer};
+    \end{tikzpicture}
+};
+\end{tikzpicture}
+\caption{Perfil normalizado de los cuatro modelos.}
+\label{fig:radar_chart}
+\end{figure}
+
+\subsubsection{Desempeño según Nivel de SNR}
+
+Las Figs.~\ref{fig:snr_curves_2016} y~\ref{fig:snr_curves_2018}
+presentan la exactitud en función del SNR para ambos datasets. En
+RADIOML~2016.10A, RF mejora progresivamente a lo largo de todo el rango;
+SVM se estabiliza desde 2--4\,dB; LSTM mantiene la mayor exactitud
+uniforme; y el Transformer exhibe la mayor dependencia al ruido con
+estabilización desde 10\,dB. En RADIOML~2018.01A, RF y SVM mantienen
+exactitud superior al 90\,\% en todo el rango, confirmando la robustez
+de su representación de características; LSTM supera el 80\,\% desde
+8\,dB y alcanza su máximo (88.83\,\%) en 16\,dB; el Transformer supera
+el 70\,\% desde 10\,dB, mostrando la mayor sensibilidad al ruido en
+ambos datasets, consistente con \cite{wang2025cctl}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=6.5cm,
+    xlabel={SNR (dB)}, ylabel={Exactitud (\%)},
+    xmin=-1, xmax=19, ymin=60, ymax=100,
+    xtick={0,2,4,6,8,10,12,14,16,18},
+    ytick={60,65,70,75,80,85,90,95,100},
+    legend style={at={(0.97,0.03)}, anchor=south east, font=\footnotesize},
+    legend cell align={left},
+    grid=major, grid style={dashed, gray!30},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    mark size=2pt,
+]
+\addplot[color=blue!70, mark=square*, thick]
+    coordinates {(0,75.36)(2,77.8)(4,79.5)(6,81.2)(8,82.9)
+                 (10,83.7)(12,84.5)(14,85.2)(16,85.8)(18,86.14)};
+\addplot[color=red!70, mark=triangle*, thick, dashed]
+    coordinates {(0,84.41)(2,86.27)(4,85.32)(6,84.50)(8,85.23)
+                 (10,85.59)(12,85.68)(14,86.18)(16,85.77)(18,84.55)};
+\addplot[color=teal!80, mark=*, thick]
+    coordinates {(0,83.64)(2,88.11)(4,90.42)(6,90.27)(8,90.22)
+                 (10,89.93)(12,92.52)(14,90.77)(16,90.74)(18,92.52)};
+\addplot[color=orange!80, mark=diamond*, thick, dotted]
+    coordinates {(0,67.00)(2,70.2)(4,72.5)(6,74.1)(8,75.0)
+                 (10,75.5)(12,75.8)(14,76.1)(16,76.35)(18,75.75)};
+\legend{RF, SVM, LSTM, Transformer}
+\end{axis}
+\end{tikzpicture}
+\caption{Exactitud vs.\ SNR — RADIOML~2016.10A.}
+\label{fig:snr_curves_2016}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=6cm,
+    xlabel={SNR (dB)}, ylabel={Exactitud (\%)},
+    xmin=-1, xmax=19, ymin=35, ymax=102,
+    xtick={0,2,4,6,8,10,12,14,16,18},
+    ytick={40,50,60,70,80,90,100},
+    legend style={at={(0.97,0.03)}, anchor=south east, font=\footnotesize},
+    legend cell align={left},
+    grid=major, grid style={dashed, gray!30},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    mark size=2pt,
+]
+\addplot[color=blue!70, mark=square*, thick]
+    coordinates {(0,92.0)(2,92.5)(4,93.0)(6,93.5)(8,93.8)
+                 (10,94.0)(12,94.2)(14,94.0)(16,93.8)(18,93.5)};
+\addplot[color=red!70, mark=triangle*, thick, dashed]
+    coordinates {(0,99.76)(2,99.29)(4,98.04)(6,96.80)(8,95.25)
+                 (10,95.25)(12,96.54)(14,96.90)(16,94.60)(18,93.65)};
+\addplot[color=teal!80, mark=*, thick]
+    coordinates {(0,41.76)(2,50.96)(4,60.98)(6,71.87)(8,81.19)
+                 (10,86.49)(12,87.44)(14,88.80)(16,88.83)(18,88.75)};
+\addplot[color=orange!80, mark=diamond*, thick, dotted]
+    coordinates {(0,37.06)(2,45.22)(4,52.48)(6,61.64)(8,67.09)
+                 (10,70.67)(12,71.41)(14,71.86)(16,71.15)(18,72.03)};
+\legend{RF, SVM, LSTM, Transformer}
+\end{axis}
+\end{tikzpicture}
+\caption{Exactitud vs.\ SNR — RADIOML~2018.01A.}
+\label{fig:snr_curves_2018}
+\end{figure}
+
+\subsubsection{Complejidad Computacional y Generalización}
+
+RF registró una brecha entrenamiento--prueba de aproximadamente 15--16
+puntos porcentuales en RADIOML~2016.10A, gestionada mediante
+restricciones de profundidad. SVM mostró generalización más consistente
+en ambos datasets sin sobreajuste significativo. El Transformer, con
+3\,282\,955 parámetros en RADIOML~2016.10A, es la arquitectura de mayor
+costo paramétrico y menor exactitud global; LSTM, con 129\,880
+parámetros en RADIOML~2018.01A (567\,051 en RADIOML~2016.10A), ofrece
+la mejor relación parámetros/rendimiento en el primer dataset. Este
+fenómeno de rendimientos decrecientes por complejidad es consistente
+con \cite{wang2025cctl}, donde profundidades de Transformer superiores a
+$M_t=4$ capas producen degradación del rendimiento sobre RML2016.10a.
+La Tabla~\ref{tab:complexity} resume estos datos.
+
+\begin{table}[H]
+\centering
+\caption{Parámetros y exactitud de los modelos de Deep Learning}
+\label{tab:complexity}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Modelo} & \textbf{Dataset} & \textbf{Parámetros} &
+\textbf{Épocas} & \textbf{Exactitud} \\
+\midrule
+LSTM        & 2016.10A & 567\,051          & 142 (ES ep.\,117)  & 87.05\,\% \\
+LSTM        & 2018.01A & 129\,880          & 100            & 74.72\,\% \\
+Transformer & 2016.10A & 3\,282\,955       & 18 (ES)        & 73.87\,\% \\
+Transformer & 2018.01A & 1\,270\,392       & 80             & 62.10\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Resumen Global y Perfiles por Clase}
+
+La Tabla~\ref{tab:resumen_global} consolida los resultados. No existe un
+modelo universalmente superior: LSTM/RADIOML~2016.10A y
+SVM/RADIOML~2018.01A representan las combinaciones óptimas en sus
+respectivos contextos. La Fig.~\ref{fig:perclass_dl_2018} detalla el
+desempeño por clase de LSTM y Transformer en RADIOML~2018.01A: ambos
+coinciden en reconocimiento prácticamente perfecto para modulaciones
+simples (BPSK, FM, GMSK, OOK), pero disminuyen en clases de alta
+densidad. El Transformer clasifica correctamente apenas el 28\,\% de
+256QAM y el 31\,\% de 128APSK, frente al 31\,\% y 58\,\% de LSTM,
+lo que es consistente con las limitaciones del mecanismo de atención
+sobre secuencias temporales cortas~\cite{oshea2017cnn}.
+
+\begin{table}[H]
+\centering
+\caption{Resumen de exactitud global por modelo y dataset}
+\label{tab:resumen_global}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Enfoque} & \textbf{Modelo} &
+\textbf{RML~2016.10A} & \textbf{RML~2018.01A} \\
+\midrule
+ML & RF          & 84.03\,\% & 93.73\,\% \\
+ML & SVM         & 85.35\,\% & 96.61\,\% \\
+DL & LSTM        & 87.05\,\% & 74.72\,\% \\
+DL & Transformer & 73.87\,\% & 62.10\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    xbar, bar width=7pt,
+    width=0.9\columnwidth, height=8cm,
+    enlarge y limits=0.10,
+    xlabel={Exactitud de reconocimiento (\%)},
+    xmin=0, xmax=108,
+    xtick={0,20,40,60,80,100},
+    ytick=data,
+    symbolic y coords={
+        256QAM, 128QAM, 128APSK, 64APSK,
+        32PSK, AM-SSB-SC, 16PSK,
+        8PSK, OQPSK, QPSK, OOK, GMSK, FM, BPSK},
+    legend style={at={(0.97,0.03)}, anchor=south east, font=\footnotesize},
+    legend cell align={left},
+    grid=major, grid style={dashed, gray!30},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+]
+\addplot[fill=teal!60, draw=teal!80]
+    coordinates {
+        (31,256QAM)(55,128QAM)(58,128APSK)(64,64APSK)
+        (65,32PSK)(55,AM-SSB-SC)(65,16PSK)
+        (75,8PSK)(92,OQPSK)(91,QPSK)(98,OOK)(98,GMSK)(99,FM)(99,BPSK)};
+\addplot[fill=orange!60, draw=orange!80, postaction={pattern=north east lines}]
+    coordinates {
+        (28,256QAM)(40,128QAM)(31,128APSK)(49,64APSK)
+        (30,32PSK)(46,AM-SSB-SC)(38,16PSK)
+        (66,8PSK)(92,OQPSK)(91,QPSK)(97,OOK)(98,GMSK)(100,FM)(99,BPSK)};
+\legend{LSTM, Transformer}
+\end{axis}
+\end{tikzpicture}
+\caption{Exactitud por clase de LSTM y Transformer — RADIOML~2018.01A.}
+\label{fig:perclass_dl_2018}
+\end{figure}
+
+% =========================================================================
+\section{Discusión}\label{sec:discusion}
+% =========================================================================
+
+Los resultados aportan evidencia sobre una dinámica poco explorada en la
+literatura de AMC: la inversión del ranking de desempeño entre enfoques
+de ML y DL al escalar la complejidad del problema. En RADIOML~2016.10A,
+LSTM supera a SVM en 1.70 puntos porcentuales; en RADIOML~2018.01A, SVM
+supera a LSTM en 21.89 puntos porcentuales. Esta inversión es consistente
+con \cite{martinez2023digital}, donde la selección adecuada del
+clasificador y la calidad de la representación son tan determinantes como
+la arquitectura del modelo.
+
+La persistencia de confusiones entre QAM16/QAM64 y AM-DSB/WBFM en los
+cuatro modelos apunta a un límite de separabilidad bajo el rango
+0--18\,dB de SNR evaluado. Confusiones análogas son reportadas con
+CCTL-Net sobre RML2016.10a \cite{wang2025cctl}, lo que sugiere que la
+solución exigiría representaciones más ricas, como operaciones en el
+dominio complejo, más que una mayor capacidad paramétrica del clasificador.
+
+El bajo desempeño del Transformer contrasta con su efectividad en
+procesamiento de secuencias largas. Con secuencias de solo 128 puntos y
+16 \textit{patches} disponibles, el mecanismo de atención multicabeza
+converge en la época~3 (exactitud de validación 74.01\,\% en
+RADIOML~2016.10A) y se detiene en la época~18 por \textit{early
+stopping}. El contexto temporal reducido limita la expresividad de las
+representaciones aprendidas, lo que es consistente con las observaciones
+de \cite{wang2025cctl}, donde la profundidad del Transformer debe
+equilibrarse con la longitud de las secuencias y la complejidad del
+dataset.
+
+El comportamiento de SVM en RADIOML~2018.01A (96.61\,\%) indica que la
+ingeniería de características sigue siendo competitiva en AMC cuando el
+vector de descriptores es suficientemente rico. La selección de 150
+variables a partir de 591 características captura información de geometría
+de constelación, autocorrelación y contenido espectral que los modelos de
+DL no logran inferir con la representación temporal disponible, lo que
+respalda la postura de \cite{oshea2016radioml} sobre las ventajas
+operativas de los métodos basados en características en escenarios con
+restricciones de representación.
+
+% =========================================================================
+\section{Conclusiones}\label{sec:conclusiones}
+% =========================================================================
+
+Este trabajo presentó una comparación sistemática de cuatro clasificadores
+de modulaciones sobre RADIOML~2016.10A y RADIOML~2018.01A en el rango
+0--18\,dB de SNR.
+
+\textbf{Desempeño por dataset.} En RADIOML~2016.10A (11 clases), LSTM
+obtuvo la mayor exactitud global (87.05\,\%), respaldado por su
+arquitectura BiLSTM con atención para capturar dependencias temporales.
+En RADIOML~2018.01A (24 clases), SVM lideró con 96.61\,\%, aprovechando
+un vector enriquecido de 150 características. La inversión del ranking
+indica que la selección del clasificador debe considerar la complejidad
+del espacio de clases, las restricciones de representación temporal y
+la calidad de los descriptores disponibles
+\cite{oshea2017cnn,martinez2023digital}.
+
+\textbf{Impacto del número de clases.} El incremento de 11 a 24 clases
+produjo efectos opuestos: los modelos de ML ganaron 9.70 (RF) y 11.26
+(SVM) puntos porcentuales por enriquecimiento del vector de características;
+los modelos de DL perdieron 12.33 (LSTM) y 11.77 (Transformer) puntos
+porcentuales, asociado al aumento de la complejidad del espacio de
+representación, la mayor diversidad intra-clase y el truncamiento de las
+secuencias de 1024 a 128 muestras~\cite{wang2025cctl}.
+
+\textbf{Sensibilidad al SNR.} RF mejora progresivamente en todo el rango
+evaluado. SVM se estabiliza desde 2--4\,dB evidenciando separación robusta
+con señales moderadamente ruidosas. LSTM mantiene distribución uniforme en
+RADIOML~2016.10A, pero exhibe mayor sensibilidad en RADIOML~2018.01A.
+El Transformer muestra la mayor dependencia al SNR en ambos datasets, lo
+que apunta a representaciones aprendidas menos robustas al ruido que las
+recurrentes o basadas en características, en parte explicado por la
+representación temporal reducida disponible~\cite{wang2025cctl}.
+
+\textbf{Complejidad y generalización.} El Transformer (3\,282\,955
+parámetros en RADIOML~2016.10A) es la arquitectura de mayor costo
+paramétrico sin ser la de mayor exactitud; LSTM (129\,880 parámetros en
+RADIOML~2018.01A) ofrece la mejor relación parámetros/rendimiento en ese
+contexto. Los rendimientos decrecientes por complejidad son consistentes
+con \cite{wang2025cctl}. La Tabla~\ref{tab:ventajas_limitaciones} resume
+las ventajas y limitaciones identificadas, y la
+Fig.~\ref{fig:tradeoff_acc_complexity} ilustra la relación exactitud--complejidad
+paramétrica.
+
+\textbf{Patrones de confusión.} Los pares QAM16/QAM64 y AM-DSB/WBFM
+generan confusión en todos los modelos y datasets bajo el rango analizado.
+En RADIOML~2018.01A se añaden confusiones sistemáticas entre PSK de mayor
+orden y variantes analógicas de AM-SSB, cuya resolución requiere
+representaciones más ricas o datos de mayor SNR
+\cite{wang2025cctl,oshea2017cnn}.
+
+\begin{table}[H]
+\centering
+\caption{Ventajas y limitaciones de cada clasificador}
+\label{tab:ventajas_limitaciones}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{p{1.1cm}p{3.2cm}p{3.2cm}}
+\toprule
+\textbf{Modelo} & \textbf{Ventajas} & \textbf{Limitaciones} \\
+\midrule
+RF &
+Estabilidad; sin gradientes; escala con más características; baja
+sensibilidad al sobreajuste con restricciones de profundidad &
+No modela dependencias temporales; satura sin aumentar descriptores;
+no supera 90\,\% en RML2016.10A \\
+\midrule
+SVM &
+Margen máximo; kernel RBF flexible; mejor generalización global;
+96.61\,\% en RML2018.01A &
+Costo cuadrático con volumen de datos; depende de ingeniería
+de características; sin modelado temporal \\
+\midrule
+LSTM &
+Dependencias temporales; sin ingeniería manual; mejor en RML2016.10A;
+costo paramétrico moderado &
+Cae 12.33 p.p.\ al escalar a 24 clases; mayor sensibilidad
+al SNR en RML2018.01A \\
+\midrule
+Trans-former &
+Atención global; captura relaciones no locales; robusto en clases
+simples (FM, BPSK) &
+Menor exactitud global; mayor costo paramétrico; requiere secuencias
+largas y mayor contexto temporal \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=6.5cm,
+    xlabel={Número de parámetros del modelo (escala log)},
+    ylabel={Exactitud global (\%)},
+    xmode=log,
+    xmin=0.05, xmax=50,
+    ymin=55, ymax=100,
+    ytick={60,65,70,75,80,85,90,95,100},
+    grid=major, grid style={dashed, gray!30},
+    tick label style={font=\footnotesize}, label style={font=\footnotesize},
+    legend style={at={(0.03,0.03)}, anchor=south west, font=\footnotesize},
+    legend cell align={left},
+    clip=false,
+]
+\addplot[only marks, mark=*, color=blue!70,
+    mark size=2.8pt,
+    mark options={fill=blue!40, draw=blue!80, line width=0.6pt}]
+    coordinates {(0.3,84.03)(0.5,85.35)(1.0,87.05)(10.0,73.87)};
+\addplot[only marks, mark=diamond*,  color=orange!80,
+    mark size=3.2pt,
+    mark options={fill=orange!40, draw=orange!90, line width=0.6pt}]
+    coordinates {(0.3,93.73)(0.5,96.61)(1.0,74.72)(10.0,62.10)};
+\node[font=\tiny, anchor=south west, color=blue!70]   at (axis cs:0.3,  84.03) {RF};
+\node[font=\tiny, anchor=south west, color=blue!70]   at (axis cs:0.5,  85.35) {SVM};
+\node[font=\tiny, anchor=south east, color=blue!70]   at (axis cs:1.0,  87.05) {LSTM};
+\node[font=\tiny, anchor=north west, color=blue!70]   at (axis cs:10.0, 73.87) {Transf.};
+\node[font=\tiny, anchor=north west, color=orange!80] at (axis cs:0.3,  93.73) {RF};
+\node[font=\tiny, anchor=north east, color=orange!80] at (axis cs:0.5,  96.61) {SVM};
+\node[font=\tiny, anchor=north east, color=orange!80] at (axis cs:1.0,  74.72) {LSTM};
+\node[font=\tiny, anchor=south west, color=orange!80] at (axis cs:10.0, 62.10) {Transf.};
+\legend{RADIOML~2016.10A, RADIOML~2018.01A}
+\end{axis}
+\end{tikzpicture}
+\caption{Relación exactitud--complejidad paramétrica. Mayor número de
+parámetros no implica mayor exactitud con secuencias cortas de señales I/Q.}
+\label{fig:tradeoff_acc_complexity}
+\end{figure}
+
+% =========================================================================
+% Referencias
+% =========================================================================
+\begin{thebibliography}{00}
+
+\bibitem{deepsig_datasets}
+DeepSig~Inc., ``Datasets: RADIOML 2016.10A and RADIOML 2018.01A,'' DeepSig. [Online]. Available: \url{https://www.deepsig.ai/datasets/}. [Accessed: May~26, 2026].
+
+\bibitem{wang2025cctl}
+W.~Wang, X.~Zou, Z.~Pan, and H.~Zhao, ``A complex-valued hybrid deep learning models for automatic modulation recognition,'' \textit{EURASIP Journal on Advances in Signal Processing}, vol.~2025, no.~1, pp.~1--18, 2025. [Online]. Available: \url{https://doi.org/10.1186/s13634-025-01254-3}
+
+\bibitem{martinez2023digital}
+J.~C. Martínez-Quintero, E.~P. Estupiñan-Cuesta, and C.~A. Ballesteros-Delgado, ``Design and implementation of a digital modulation classification system using intelligent algorithms,'' \textit{Visión Electrónica}, vol.~17, no.~2, pp.~237--248, Jul.--Dec. 2023. [Online]. Available: \url{https://revistas.udistrital.edu.co/index.php/visele/article/view/22017/20637}
+
+\bibitem{maguana2024ofdm}
+J.~K. Maguana~Zhindón and R.~A. Reino~Criollo, ``Modulación adaptativa para un sistema OFDM, utilizando técnicas de Machine Learning,'' B.S. thesis, Univ. de Cuenca, Cuenca, Ecuador, 2024. [Online]. Available: \url{https://rest-dspace.ucuenca.edu.ec/server/api/core/bitstreams/a8941295-4f50-4e48-96ff-ed5ef2054e12/content}
+
+\bibitem{mosquera2025sdr}
+C.~E. Mosquera~Trujillo, ``Automatic modulation classification for software defined radios: A deep learning approach,'' M.S. thesis, Univ. Nacional de Colombia, Bogotá, Colombia, 2025. [Online]. Available: \url{https://repositorio.unal.edu.co/items/95afd09b-58e4-47a9-bdd6-f4cf8d48f20a}
+
+\bibitem{bismart_ml_dl}
+Bismart, ``Diferencia entre Machine Learning y Deep Learning,'' Bismart Blog. [Online]. Available: \url{https://blog.bismart.com/diferencia-machine-learning-deep-learning}. [Accessed: May~27, 2026].
+
+\bibitem{couchbase_preprocessing}
+Couchbase, ``Data preprocessing in machine learning,'' Couchbase Blog. [Online]. Available: \url{https://www.couchbase.com/blog/es/data-preprocessing-in-machine-learning/}. [Accessed: May~27, 2026].
+
+\bibitem{oshea2016radioml}
+T.~J. O'Shea and N.~West, ``Radio machine learning dataset generation with GNU Radio,'' in \textit{Proc. GNU Radio Conf.}, Boulder, CO, USA, Sep. 2016.
+
+\bibitem{oshea2017cnn}
+T.~J. O'Shea, J.~Corgan, and T.~C. Clancy, ``Convolutional radio modulation recognition networks,'' in \textit{Proc. Int. Conf. Eng. Appl. Neural Netw. (EANN)}, Aberdeen, UK, Sep. 2016, pp.~213--226.
+
+\end{thebibliography}
+
+\balance
+\end{document}
